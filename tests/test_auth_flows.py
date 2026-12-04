@@ -5,6 +5,7 @@ tenant -> permission-protected access, plus the mandatory negative tests.
 """
 
 import asyncio
+import os
 from typing import Any, cast
 
 import pytest
@@ -12,6 +13,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
+
+from shared.security_tokens import hash_token
 
 pytestmark = pytest.mark.integration
 
@@ -185,12 +188,50 @@ def test_refresh_rotation_and_reuse_detection(client: TestClient) -> None:
     second_refresh = rotated.json()["refresh_token"]
     assert second_refresh != first_refresh
 
-    # Reusing the rotated token is detected → whole family revoked (V3).
+    # Reusing the rotated token after the grace window is detected → whole family
+    # revoked (V3).
+    _age_rotation(first_refresh, seconds=60)
     reused = client.post("/api/auth/refresh", json={"refresh_token": first_refresh})
     assert reused.status_code == 401
     # The descendant is revoked too.
     after = client.post("/api/auth/refresh", json={"refresh_token": second_refresh})
     assert after.status_code == 401
+
+
+def test_parallel_refresh_keeps_the_session(client: TestClient) -> None:
+    """Two requests of one client refresh with the same token a moment apart (two tabs,
+    a page and its prefetch): the late one is refused, the session lives on."""
+    _register(client, "par@example.uz")
+    first_refresh = _login(client, "par@example.uz")["refresh_token"]
+    rotated = client.post("/api/auth/refresh", json={"refresh_token": first_refresh})
+    assert rotated.status_code == 200
+    late = client.post("/api/auth/refresh", json={"refresh_token": first_refresh})
+    assert late.status_code == 401  # nothing for a replay inside the window either
+    after = client.post(
+        "/api/auth/refresh", json={"refresh_token": rotated.json()["refresh_token"]}
+    )
+    assert after.status_code == 200
+
+
+def _age_rotation(refresh_token: str, *, seconds: int) -> None:
+    """Moves the token's rotation time back, past the parallel-refresh window (as the
+    migrator: the app roles may not rewrite refresh tokens)."""
+
+    async def update() -> None:
+        engine = create_async_engine(os.environ["DATABASE_MIGRATOR_URL"])
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(
+                    text(
+                        "UPDATE refresh_tokens SET rotated_at = rotated_at - "
+                        "make_interval(secs => :s) WHERE token_hash = :h"
+                    ),
+                    {"s": seconds, "h": hash_token(refresh_token)},
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(update())
 
 
 def test_last_owner_cannot_be_removed(client: TestClient) -> None:

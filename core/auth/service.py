@@ -50,6 +50,10 @@ from shared.service import Service, UnitOfWork
 
 CHALLENGE_NS = "auth:2fa"
 RESET_NS = "auth:pwreset"
+# How long a just-rotated refresh token counts as a parallel refresh of the same client
+# rather than reuse. Cost: a stolen token replayed this soon after the owner's rotation
+# is refused without revoking the family, so that one replay is not treated as theft.
+_PARALLEL_REFRESH_WINDOW = timedelta(seconds=10)
 
 
 def _user_dto(user: User, *, two_factor_enabled: bool) -> UserDTO:
@@ -217,6 +221,15 @@ class AuthService(Service):
         if row is None:
             raise AuthenticationError("invalid refresh token")
 
+        # A token rotated a moment ago is a parallel refresh of the same client (two
+        # tabs, a page and its prefetch), not theft: refuse it, keep the family. A
+        # replay inside the window gets nothing either.
+        if (
+            row.revoked_at is None
+            and row.rotated_at is not None
+            and datetime.now(UTC) - row.rotated_at < _PARALLEL_REFRESH_WINDOW
+        ):
+            raise AuthenticationError("refresh token already rotated")
         # Reuse of a rotated/revoked token → kill the whole family (V3). The
         # revocation is committed even though the request ends in a 401 — a
         # raised error would otherwise roll it back. (Reuse auditing lands with
