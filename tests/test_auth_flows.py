@@ -118,6 +118,20 @@ def test_permission_flow_owner_can_read_tenant(client: TestClient) -> None:
     assert resp.json()["name"] == "Acme"
 
 
+def test_tenant_token_cannot_create_a_tenant(client: TestClient) -> None:
+    """Creating an organization acts for the whole account: a tenant-scoped token,
+    issued for work inside one tenant, must not create tenants (M10 from OMUT)."""
+    user_token, _tenant_id, tenant_token = _owner_with_tenant(client, "m10@example.uz")
+    resp = client.post(
+        "/api/tenants",
+        headers=_headers(tenant_token),
+        json={"name": "Other", "slug": "other-m10"},
+    )
+    assert resp.status_code == 403
+    mine = client.get("/api/tenants", headers=_headers(user_token))
+    assert [t["slug"] for t in mine.json()] == ["acme-m10"]
+
+
 def test_permission_requires_tenant_token(client: TestClient) -> None:
     user_token, _tenant_id, _ = _owner_with_tenant(client, "u2@example.uz")
     # User-scope token (no tenant claim) → 403 on a tenant-scoped route.

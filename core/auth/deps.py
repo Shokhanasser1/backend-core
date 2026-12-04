@@ -211,6 +211,20 @@ def authenticated_endpoint(reason: str) -> Callable[..., Awaitable[None]]:
     return dependency
 
 
+def user_scope_endpoint(reason: str) -> Callable[..., Awaitable[None]]:
+    """Like ``authenticated_endpoint``, for actions on the whole account (creating an
+    organization): a tenant-scoped token is issued for work inside one tenant and is
+    refused here (403), only the user-scope session token from login passes."""
+
+    async def dependency(request: Request) -> None:
+        ctx = _context_from_request(request, require_auth=True)
+        if ctx.tenant_id is not None:
+            raise PermissionDeniedError("user-scope access token required")
+
+    setattr(dependency, AUTHENTICATED_ATTR, reason)
+    return dependency
+
+
 def public_endpoint(reason: str) -> Callable[..., None]:
     def dependency() -> None:
         return None

@@ -11,6 +11,7 @@ from core.auth.deps import (
     authenticated_endpoint,
     maintenance_bundle,
     require_permission,
+    user_scope_endpoint,
 )
 from core.tenants import permissions as perms
 from core.tenants.schemas import (
@@ -34,7 +35,7 @@ router = APIRouter(prefix="/api/tenants", tags=["tenants"])
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(authenticated_endpoint("user-scoped: create your own organization"))],
+    dependencies=[Depends(user_scope_endpoint("user-scoped: create your own organization"))],
 )
 async def create_tenant(
     body: CreateTenantIn, bundle: ServiceBundle = Depends(maintenance_bundle)
