@@ -46,6 +46,11 @@ dev = [
 line-length = 100
 target-version = "py312"
 
+[tool.ruff.format]
+# ruff 0.17 also formats Python blocks inside Markdown: the design docs align their
+# comments on purpose, so Markdown stays as written.
+exclude = ["*.md"]
+
 [tool.ruff.lint]
 select = [
     "E", "F", "W",      # pycodestyle / pyflakes

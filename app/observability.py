@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import sentry_sdk
 from prometheus_client import Counter, Gauge, Histogram
-from sentry_sdk.types import Event, Hint
+from sentry_sdk.types import DataCollectionUserOptions, Event, Hint
 
 from app.config import Settings
 from app.logging_setup import REDACTED, mask_sensitive_data
@@ -51,6 +51,25 @@ def scrub_sentry_event(event: Event, _hint: Hint | None = None) -> Event | None:
     return event
 
 
+# Sentry 3 collects user identity, HTTP bodies, local variables and more by default.
+# What it may collect is listed here, as little as send_default_pii=False and
+# include_local_variables=False gave in Sentry 2; scrub_sentry_event still runs last.
+_IDENTITY_TERMS = ["forwarded", "-ip", "remote-", "via", "-user"]
+_DATA_COLLECTION: DataCollectionUserOptions = {
+    "user_info": False,
+    "http_bodies": [],
+    "http_headers": {"request": {"mode": "denylist", "terms": _IDENTITY_TERMS}},
+    "cookies": {"mode": "denylist", "terms": _IDENTITY_TERMS},
+    "url_query_params": {"mode": "denylist", "terms": _IDENTITY_TERMS},
+    "graphql": {"document": False, "variables": False},
+    "gen_ai": {"inputs": False, "outputs": False},
+    "mcp": {"inputs": False, "outputs": False},
+    "database_query_data": False,
+    "queues": False,
+    "stack_frame_variables": False,
+}
+
+
 def init_sentry(settings: Settings) -> bool:
     """DSN from the environment; empty DSN = Sentry off. Returns True if enabled."""
     if not settings.sentry_dsn:
@@ -59,8 +78,7 @@ def init_sentry(settings: Settings) -> bool:
         dsn=settings.sentry_dsn,
         environment=settings.app_env,
         release=f"backend-core@{TEMPLATE_VERSION}",
-        send_default_pii=False,
-        include_local_variables=False,
+        data_collection=_DATA_COLLECTION,
         before_send=scrub_sentry_event,
         traces_sample_rate=settings.sentry_traces_sample_rate,
     )

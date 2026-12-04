@@ -14,6 +14,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
 FROM python:3.12-slim-bookworm
+# The base image lags behind Debian security updates (trivy found 6 HIGH in libpam,
+# zlib, zstd on 2026-12-01); take them at build time.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 1000 appuser
 WORKDIR /app
 COPY --from=builder --chown=appuser:appuser /app /app
