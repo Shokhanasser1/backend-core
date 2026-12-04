@@ -5,6 +5,52 @@
 ручной работы в клиентах, MAJOR — ломающие изменения публичных интерфейсов
 ядра или схемы БД). Security-фиксы помечаются `[SECURITY]`.
 
+## [0.17.0] — 2026-12-04 — правки из ОМУТ: токен организации, Sentry 3, зависимости
+
+> Перенесено из клиентского проекта ОМУТ (его `CUSTOMIZATIONS.md`). Есть
+> security-пункты — клиентским проектам обновиться.
+
+### Security
+
+- [SECURITY] `POST /api/tenants` принимал любой токен, в том числе токен
+  организации (JWT с заявкой `tenant`), выданный для работы внутри одной
+  организации. Его держатель — даже участник с ролью member или сервис, которому
+  передали этот токен, — мог создавать организации от имени всей учётной записи.
+  Теперь маршрут объявлен через новую зависимость `user_scope_endpoint` из
+  `core.auth.deps`: токен с заявкой `tenant` получает 403.
+- [SECURITY] Dockerfile: `apt-get upgrade` в финальной стадии. Базовый образ
+  отстаёт от обновлений безопасности Debian (trivy находил 6 HIGH в libpam,
+  zlib, zstd).
+- [SECURITY] `filelock` 3.29.5 → 4.3.2, `virtualenv` 21.14.12 → 21.15.14
+  (свежие уязвимости из `pip-audit`). Dev-зависимости, в образ не входят.
+
+### Changed
+
+- `sentry-sdk` 2.64 → 3.0. В 3.x нет `send_default_pii` и
+  `include_local_variables`, а по умолчанию собирается больше (данные
+  пользователя, тела запросов, локальные переменные). `app/observability.py`
+  передаёт явный `data_collection`, который собирает не больше прежнего;
+  `tests/test_sentry.py` проверяет и это, и то, что SDK принимает все опции.
+- Группа minor/patch: fastapi 0.165, starlette 1.10, pydantic 2.14,
+  pydantic-settings 2.16, alembic 1.20, asyncpg 0.32, httpx 0.29, boto3 1.44,
+  python-multipart 0.0.34, pyotp 2.12, prometheus-client 0.26; `uuid-utils` 1.3.
+- Инструменты: ruff 0.17, mypy 2.4, import-linter 2.17, pytest 9.2,
+  pytest-asyncio 1.5, pre-commit 4.7. ruff 0.17 форматирует и код внутри
+  Markdown — документы выравнивают комментарии намеренно, поэтому `*.md`
+  исключён в `[tool.ruff.format]`.
+- CI: `actions/checkout` 7, `astral-sh/setup-uv` 10, `gitleaks-action` 3.
+
+### Upgrade notes
+
+- Миграций и новых переменных окружения нет.
+- Клиент, который создаёт организацию токеном организации, получит 403:
+  создавать её нужно токеном пользователя из `/api/auth/login` (или
+  `/api/auth/refresh`). Свои маршруты «для всей учётной записи» объявляйте
+  через `user_scope_endpoint` вместо `authenticated_endpoint`.
+- Если проект переопределял `init_sentry` или передавал свои опции Sentry —
+  перенести их в `data_collection` (неизвестная опция в 3.x роняет запуск с
+  `TypeError`).
+
 ## [0.16.1] — 2026-10-22 — свежая CVE dev-зависимости
 
 > Код и runtime-зависимости не менялись; `pip-audit` в CI на `main` покраснел.
