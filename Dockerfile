@@ -1,7 +1,7 @@
 # Multi-stage build: uv resolves the locked environment, the runtime image is
 # slim and runs as a non-root user (threat model V8).
 
-FROM python:3.12-slim-bookworm AS builder
+FROM python:3.13-slim-bookworm AS builder
 # uv pinned to the version CI uses; same Python base as the runtime stage.
 COPY --from=ghcr.io/astral-sh/uv:0.11.26 /uv /uvx /bin/
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
@@ -13,7 +13,7 @@ COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
-FROM python:3.12-slim-bookworm
+FROM python:3.13-slim-bookworm
 # The base image lags behind Debian security updates (trivy found 6 HIGH in libpam,
 # zlib, zstd on 2026-12-01); take them at build time.
 RUN apt-get update \
